@@ -125,9 +125,14 @@ static std::string readText(RakNet::BitStream &data, unsigned int length)
 	return text;
 }
 
-static void onInitGame(RPCParameters *)
+static void onInitGame(RPCParameters *rpc)
 {
-	event(current, "joined");
+	RakNet::BitStream data(rpc->input, (rpc->numberOfBitsOfData + 7) / 8, false);
+	WORD player = 0;
+	// The settings of the server come before the id: 8 yes or no, two floats and the number of classes.
+	data.IgnoreBits(8 + 3 * 32);
+	data.Read(player);
+	event(current, "joined", number("player", player));
 }
 
 static void onRejected(RPCParameters *rpc)

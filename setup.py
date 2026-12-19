@@ -15,7 +15,7 @@ from client.build import build
 
 OMP = "openmultiplayer/open.mp/releases/download/v1.5.8.3079/"
 COMPILER = "openmultiplayer/compiler/releases/download/v3.10.11/"
-PAWNPLUS = "IS4Code/PawnPlus/releases/download/v1.5.3/"
+PAWNPLUS = "IS4Code/PawnPlus/releases/download/v1.6/"
 CRASHDETECT = "AmyrAhmady/samp-plugin-crashdetect/releases/download/v4.22/"
 
 # (path on github.com, SHA-256)
@@ -23,17 +23,17 @@ RELEASES = {
     "linux": {
         "server": (OMP + "open.mp-linux-x86.tar.gz", "5df708898cbbb97f6c299ad5c1ff663a52ad4d3d39b3d561f1fe08a32df424f4"),
         "compiler": (COMPILER + "pawnc-3.10.11-linux.tar.gz", "13977433acb1dfb23e3ec6354f622115d5073e97aced9395058a9db59d2564c2"),
-        "pawnplus": (PAWNPLUS + "PawnPlus.so", "c95414adcaba9be737edbfa72b2351c38f4a93bb647931bc341707156fa33603"),
+        "pawnplus": (PAWNPLUS + "PawnPlus.so", "2adaad6f523102766f96632aad7252643b517f114d30b91b37e173f1edccbcd8"),
         "crashdetect": (CRASHDETECT + "crashdetect-4.22-linux.tar.gz", "150698395221d58f69cfa6a850f540d702734c49a527bb72d889e635a24a9bae"),
     },
     "windows": {
         # This one includes the compiler.
         "server": (OMP + "open.mp-win-x86.zip", "d1b5ea1d09e7de0f144bf0055183e3ceaad5ff8a0a8e791021141e8973f84e03"),
-        "pawnplus": (PAWNPLUS + "PawnPlus.dll", "e37b9273e84780c9f52f8edc5fa43cc34ea0e4c31e934119b29c287d706873c3"),
+        "pawnplus": (PAWNPLUS + "PawnPlus.dll", "fd151fd940d6cf74c66010160305296b09ca2c423921e4420185b23ec2abebef"),
         "crashdetect": (CRASHDETECT + "crashdetect-4.22-win32.zip", "5d472adb747287baa99d143739ddefa6a6940b4e848b8e6b53123049bb11dfad"),
     },
 }
-PAWNPLUS_INCLUDE = (PAWNPLUS + "PawnPlus.inc", "00a6eaa94f4bd76087f1c41d8bb6711ddb9663fb9b0570aece3c2483434bfc47")
+PAWNPLUS_INCLUDE = (PAWNPLUS + "PawnPlus.inc", "d079e13aeb2b2574a2b63481ed739e6a42b7073306c8a894bae8bb0404b3ed7f")
 
 
 # Pinned by commit: (repository, commit)
@@ -115,6 +115,17 @@ def build_client(target):
         build(temporary, target / CLIENT.name)
 
 
+def version():
+    """Changes when something in here changes, such as a newer plugin."""
+    files = [HERE / "setup.py", *sorted(path for path in (HERE / "client").rglob("*") if path.suffix in (".py", ".cpp", ".h"))]
+    return hashlib.sha256(b"".join(path.read_bytes() for path in files)).hexdigest()
+
+
+def is_ready():
+    stamp = SERVER / "version.txt"
+    return CLIENT.exists() and stamp.exists() and stamp.read_text() == version()
+
+
 def main():
     """Build everything in a new folder first, so a failed download doesn't leave half a server."""
     new = SERVER.with_name("server.new")
@@ -122,6 +133,7 @@ def main():
         shutil.rmtree(new)
     build_server(new)
     build_client(new)
+    (new / "version.txt").write_text(version())
     if SERVER.exists():
         shutil.rmtree(SERVER)
     new.rename(SERVER)

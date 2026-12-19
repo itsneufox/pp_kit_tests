@@ -53,7 +53,7 @@ class Server:
 
 class Test:
     def __init__(self, library, includes, name, script, defines=None, source=None, filterscripts=(), autoload=True,
-                 plugins=("crashdetect", "PawnPlus"), expected=(), forbidden=(), players=None, max_players=20, timeout=60):
+                 plugins=("crashdetect", "PawnPlus"), expected=(), forbidden=(), players=None, errors_allowed=False, max_players=20, timeout=60):
         """script is the gamemode, the name of a .pwn in the library's tests folder.
 
         defines: {name: value} for the compiler
@@ -62,11 +62,12 @@ class Test:
         expected: texts that must be in the log exactly once
         forbidden: texts that must not be in the log
         players: a function that gets the Server. It is used instead of a "_RESULT failures=0" line.
+        errors_allowed: the script makes run time errors on purpose
         """
         self.library, self.includes, self.name, self.script = library, includes, name, script
         self.defines, self.source, self.filterscripts, self.autoload = defines or {}, source, filterscripts, autoload
         self.plugins, self.expected, self.forbidden = plugins, expected, forbidden
-        self.players, self.max_players, self.timeout = players, max_players, timeout
+        self.players, self.errors_allowed, self.max_players, self.timeout = players, errors_allowed, max_players, timeout
 
     def compile(self, source, output, defines):
         folders = [self.library, self.library / "includes", self.library / "tests", *self.includes, setup.SERVER / "deps"]
@@ -176,7 +177,7 @@ class Test:
             raise Failed(f"The server stopped with exit code {process.returncode}")
         if not self.players and "_RESULT failures=0" not in text:
             raise Failed("The tests didn't end with \"_RESULT failures=0\"")
-        for problem in ("FAIL:", "Run time error", "[Error]", *self.forbidden):
+        for problem in ("FAIL:", *(() if self.errors_allowed else ("Run time error", "[Error]")), *self.forbidden):
             if problem in text:
                 raise Failed(f"In the log: {problem}")
         for wanted in self.expected:
@@ -192,7 +193,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=2, help="how many tests run at the same time")
     args = parser.parse_args()
     library = args.library.resolve()
-    if not setup.CLIENT.exists():
+    if not setup.is_ready():
         setup.main()
 
     specification = importlib.util.spec_from_file_location("library_tests", library / "tests/tests.py")

@@ -91,7 +91,7 @@ class Client:
             with self.changed:
                 player = self.players.get(event["slot"])
                 if player:
-                    if event["event"] == "accepted":
+                    if event["event"] == "joined":
                         player.id = event["player"]
                     player.events.append(event)
                 self.changed.notify_all()
