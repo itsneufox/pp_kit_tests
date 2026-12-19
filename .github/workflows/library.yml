@@ -7,6 +7,18 @@ on:
         description: The version of pp_kit_tests to use
         required: true
         type: string
+      systems:
+        description: Where to run the tests
+        default: '["ubuntu-latest", "windows-latest"]'
+        type: string
+      packages:
+        description: More Ubuntu packages that the tests need
+        default: ''
+        type: string
+      windows_packages:
+        description: Chocolatey packages that the tests need
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -17,18 +29,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(inputs.systems) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - name: Checkout the library
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: library
           persist-credentials: false
 
       - name: Checkout pp_kit_tests
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: itsneufox/pp_kit_tests
           ref: ${{ inputs.version }}
@@ -36,7 +48,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -45,7 +57,16 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y libc6:i386 libstdc++6:i386 libatomic1:i386
+          sudo apt-get install -y libc6:i386 libstdc++6:i386 libatomic1:i386 $PACKAGES
+        env:
+          PACKAGES: ${{ inputs.packages }}
+
+      - name: Install the packages of the library
+        if: runner.os == 'Windows' && inputs.windows_packages
+        shell: bash
+        run: choco install $PACKAGES --yes --no-progress
+        env:
+          PACKAGES: ${{ inputs.windows_packages }}
 
       - name: Build the test server and the player client
         run: python pp_kit_tests/setup.py

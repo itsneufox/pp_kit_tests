@@ -8,7 +8,7 @@ Runs the tests of the `pp_` libraries on a real open.mp server, with real player
 python3 run.py ../pp_commands
 ```
 
-The first time, it downloads open.mp, the compiler, PawnPlus and crashdetect, and builds the player client. `python3 setup.py` does that again.
+The first time, it downloads open.mp, the compiler and the plugins, and builds the player client. `python3 setup.py` does that again.
 
 You need Python 3.9 and `g++`. On 64-bit Linux, the server also needs the 32-bit versions of libc, libstdc++ and libatomic.
 
@@ -26,6 +26,12 @@ This runs `tests/commands.pwn` and `tests/shared.pwn` as gamemodes. Each one get
 
 ```pawn
 printf("MY_TEST_RESULT failures=%d", failures);
+```
+
+sscanf, FileManager and the MySQL plugin are there too, for the tests that ask for them:
+
+```python
+run("texts", "texts", plugins=("crashdetect", "PawnPlus", "FileManager"), components=("sscanf",))
 ```
 
 Compiler warnings, run time errors and errors in the log also fail the test. The other options are explained in `run.py`, at `class Test`.
@@ -84,12 +90,20 @@ permissions:
 
 jobs:
   tests:
-    uses: itsneufox/pp_kit_tests/.github/workflows/library.yml@v1.0.0
+    uses: itsneufox/pp_kit_tests/.github/workflows/library.yml@v1.1.0
     with:
-      version: v1.0.0
+      version: v1.1.0
 ```
 
 Both versions must be the same. The library keeps using that version until you change it.
+
+Under `with:` you can also use:
+
+| Option | What it does |
+|---|---|
+| `packages: mariadb-server` | Installs more Ubuntu packages |
+| `windows_packages: vcredist2012` | Installs Chocolatey packages on Windows |
+| `systems: '["ubuntu-latest"]'` | Only runs the tests there |
 
 ## Credits
 

@@ -6,10 +6,12 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -24,12 +26,17 @@ import setup  # noqa: E402
 
 WINDOWS = setup.PLATFORM == "windows"
 MODULE = ".dll" if WINDOWS else ".so"
-# Windows only allows symbolic links with special rights.
-link = shutil.copy if WINDOWS else os.symlink
 
 
 class Failed(Exception):
     pass
+
+
+def link(file, target):
+    if not file.exists():
+        raise Failed(f"{file} doesn't exist")
+    # Windows only allows symbolic links with special rights.
+    (shutil.copy if WINDOWS else os.symlink)(file, target)
 
 
 class Server:
@@ -53,20 +60,29 @@ class Server:
 
 class Test:
     def __init__(self, library, includes, name, script, defines=None, source=None, filterscripts=(), autoload=True,
-                 plugins=("crashdetect", "PawnPlus"), expected=(), forbidden=(), players=None, errors_allowed=False, max_players=20, timeout=60):
+                 plugins=("crashdetect", "PawnPlus"), components=(), files=None, flags=(), around=None,
+                 expected=(), forbidden=(), players=None, errors=(), errors_allowed=False, max_players=20, timeout=60):
         """script is the gamemode, the name of a .pwn in the library's tests folder.
 
         defines: {name: value} for the compiler
         source: the code of the gamemode, if it isn't in a file
         filterscripts: scripts to compile too; autoload=False if the gamemode loads them itself
-        expected: texts that must be in the log exactly once
+        plugins: "FileManager" and "mysql" are also possible
+        components: ("sscanf",) if the script needs sscanf
+        files: {path in the server's folder: text}
+        flags: more options for the compiler
+        around: a context manager for something that the test needs, such as a database. It gives more defines.
+        expected: texts that must be in the log exactly once, or (text, how many times)
         forbidden: texts that must not be in the log
         players: a function that gets the Server. It is used instead of a "_RESULT failures=0" line.
+        errors: the numbers of the run time errors that must be in the log, in that order
         errors_allowed: the script makes run time errors on purpose
         """
         self.library, self.includes, self.name, self.script = library, includes, name, script
         self.defines, self.source, self.filterscripts, self.autoload = defines or {}, source, filterscripts, autoload
-        self.plugins, self.expected, self.forbidden = plugins, expected, forbidden
+        self.plugins, self.components, self.files, self.flags = plugins, components, files or {}, flags
+        self.around = around or contextlib.nullcontext
+        self.expected, self.forbidden, self.errors = expected, forbidden, list(errors)
         self.players, self.errors_allowed, self.max_players, self.timeout = players, errors_allowed, max_players, timeout
 
     def compile(self, source, output, defines):
@@ -76,14 +92,14 @@ class Test:
                 str(setup.SERVER / f"qawno/pawncc{setup.EXECUTABLE}"), str(source),
                 *(f"-i{folder}" for folder in folders if folder.is_dir()),
                 *(f"{name}={value}" for name, value in defines.items()),
-                "-;+", "-(+", "-d3", "-Z+", f"-o{output}",
+                "-;+", "-(+", "-d3", "-Z+", *self.flags, f"-o{output}",
             ],
             cwd=setup.SERVER, env={**os.environ, "LD_LIBRARY_PATH": str(setup.SERVER / "qawno")}, capture_output=True, text=True, timeout=120,
         )
         if build.returncode or "warning " in build.stdout + build.stderr:
             raise Failed(f"{build.stdout}{build.stderr}{source.name} failed to compile or produced warnings")
 
-    def prepare(self, folder):
+    def prepare(self, folder, defines):
         for name in ("components", "plugins", "gamemodes", "filterscripts", "scriptfiles"):
             (folder / name).mkdir()
         components = setup.SERVER / "components"
@@ -91,8 +107,13 @@ class Test:
             components = components / "LINUX/default"
         for component in components.glob(f"*{MODULE}"):
             link(component, folder / "components" / component.name)
+        for component in self.components:
+            link(setup.SERVER / "extra" / f"{component}{MODULE}", folder / "components" / f"{component}{MODULE}")
         for plugin in self.plugins:
             link(setup.SERVER / "plugins" / f"{plugin}{MODULE}", folder / "plugins" / f"{plugin}{MODULE}")
+        for path, text in self.files.items():
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / path).write_bytes(text.encode())
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -114,7 +135,7 @@ class Test:
         if self.source:
             source = folder / f"{self.script}.pwn"
             source.write_text(self.source, encoding="utf-8")
-        self.compile(source, folder / f"gamemodes/{self.script}.amx", self.defines)
+        self.compile(source, folder / f"gamemodes/{self.script}.amx", {**self.defines, **defines})
         for name in self.filterscripts:
             self.compile(self.library / f"tests/{name}.pwn", folder / f"filterscripts/{name}.amx", {})
         return port
@@ -138,7 +159,8 @@ class Test:
             log = folder / "server-output.txt"
             log.touch()
             try:
-                self.serve(folder, log, self.prepare(folder))
+                with self.around() as defines:
+                    self.serve(folder, log, self.prepare(folder, defines or {}))
             except Exception as error:
                 detail = str(error) if isinstance(error, Failed) else traceback.format_exc()
                 return f"{log.read_text(encoding='utf-8', errors='replace')}\n{detail}"
@@ -177,12 +199,16 @@ class Test:
             raise Failed(f"The server stopped with exit code {process.returncode}")
         if not self.players and "_RESULT failures=0" not in text:
             raise Failed("The tests didn't end with \"_RESULT failures=0\"")
-        for problem in ("FAIL:", *(() if self.errors_allowed else ("Run time error", "[Error]")), *self.forbidden):
+        for problem in ("Could not load plugin", "FAIL:", *(() if self.errors_allowed else ("[Error]",)), *self.forbidden):
             if problem in text:
                 raise Failed(f"In the log: {problem}")
+        errors = [int(number) for number in re.findall(r"Run time error (\d+)", text)]
+        if errors != self.errors and not self.errors_allowed:
+            raise Failed(f"Run time errors in the log: {errors}, and not {self.errors}")
         for wanted in self.expected:
-            if text.count(wanted) != 1:
-                raise Failed(f"{text.count(wanted)} times in the log, and not once: {wanted}")
+            wanted, times = (wanted, 1) if isinstance(wanted, str) else wanted
+            if text.count(wanted) != times:
+                raise Failed(f"{text.count(wanted)} times in the log, and not {times}: {wanted}")
 
 
 def main():
