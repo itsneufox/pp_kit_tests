@@ -1,0 +1,16 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/library.yml
+    with:
+      version: ${{ github.sha }}
