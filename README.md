@@ -65,6 +65,8 @@ def tests(run):
 | `player.collect(seconds=0.3)` | All new events |
 | `player.respond(dialog, button=1, item=-1, text="")` | Answer a dialog. Button 0 is the right one, or ESC |
 | `player.spawn()` | Spawn |
+| `player.ride(vehicle, seat=0)` | Be in a vehicle near the player, who has to be spawned. Seat 0 is the driver |
+| `player.walk()` | Be on foot, also to leave a vehicle |
 | `player.quit()`, `player.drop()` | Leave, or lose the connection |
 
 Let players join one after the other: open.mp blocks an address when too many join at the same moment.

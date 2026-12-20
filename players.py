@@ -37,6 +37,14 @@ class Player:
     def spawn(self):
         self._send("spawn")
 
+    def ride(self, vehicle, seat=0):
+        """Be in a vehicle. Seat 0 is the driver. The player has to be spawned, and near the vehicle."""
+        self._send("ride", f"{vehicle} {seat}")
+
+    def walk(self):
+        """Be on foot, also to leave a vehicle."""
+        self._send("walk")
+
     def respond(self, dialog, button=1, item=-1, text=""):
         """Answer a dialog: button 1 is the left one, 0 the right one or ESC."""
         self._send("dialog", f"{dialog['id']} {button} {item} {text}")

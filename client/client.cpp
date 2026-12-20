@@ -291,6 +291,44 @@ static void join(int slot, const std::string &name, int port)
 		event(slot, "error", "\"text\": \"connect failed\"");
 }
 
+// Sends where a player is, like the game does many times per second. One packet is enough for the server.
+static void sendSync(int slot, BYTE id, const void *sync, int size)
+{
+	RakNet::BitStream data;
+	data.Write(id);
+	data.Write((const char *)sync, size);
+	slots[slot].client->Send(&data, HIGH_PRIORITY, RELIABLE_ORDERED, 0);
+}
+
+#pragma pack(push, 1)
+struct FootSync
+{
+	WORD leftRight, upDown, keys;
+	float position[3], rotation[4];
+	BYTE health, armour, weapon, action;
+	float velocity[3], surfingOffset[3];
+	WORD surfing;
+	int animation;
+};
+
+struct DriverSync
+{
+	WORD vehicle, leftRight, upDown, keys;
+	float rotation[4], position[3], velocity[3], vehicleHealth;
+	BYTE health, armour, weapon, siren, landingGear;
+	WORD trailer;
+	float trainSpeed;
+};
+
+struct PassengerSync
+{
+	WORD vehicle;
+	BYTE seat, weapon, health, armour;
+	WORD leftRight, upDown, keys;
+	float position[3];
+};
+#pragma pack(pop)
+
 // Returns how long to wait before the next command, in milliseconds.
 static int run(const std::string &line, int port)
 {
@@ -357,6 +395,42 @@ static int run(const std::string &line, int port)
 		sendRpc(slot, &RPC_RequestClass, data);
 		sendRpc(slot, &RPC_RequestSpawn, empty1);
 		sendRpc(slot, &RPC_Spawn, empty2);
+	}
+	else if (action == "walk")
+	{
+		FootSync sync = {};
+		sync.position[2] = 3.0f;
+		sync.rotation[0] = 1.0f;
+		sync.health = 100;
+		sendSync(slot, ID_PLAYER_SYNC, &sync, sizeof sync);
+	}
+	else if (action == "ride")
+	{
+		int vehicle = 0, seat = 0;
+		if (sscanf(rest.c_str(), "%d %d", &vehicle, &seat) < 2)
+		{
+			event(slot, "error", "\"text\": \"ride SLOT VEHICLE SEAT\"");
+			return 0;
+		}
+		if (seat == 0)
+		{
+			DriverSync sync = {};
+			sync.vehicle = vehicle;
+			sync.rotation[0] = 1.0f;
+			sync.position[2] = 3.0f;
+			sync.vehicleHealth = 1000.0f;
+			sync.health = 100;
+			sendSync(slot, ID_VEHICLE_SYNC, &sync, sizeof sync);
+		}
+		else
+		{
+			PassengerSync sync = {};
+			sync.vehicle = vehicle;
+			sync.seat = seat;
+			sync.position[2] = 3.0f;
+			sync.health = 100;
+			sendSync(slot, ID_PASSENGER_SYNC, &sync, sizeof sync);
+		}
 	}
 	else if (action == "quit")
 		leave(slot, 300);
