@@ -92,9 +92,9 @@ permissions:
 
 jobs:
   tests:
-    uses: itsneufox/pp_kit_tests/.github/workflows/library.yml@v1.1.0
+    uses: itsneufox/pp_kit_tests/.github/workflows/library.yml@v1.2.0
     with:
-      version: v1.1.0
+      version: v1.2.0
 ```
 
 Both versions must be the same. The library keeps using that version until you change it.
